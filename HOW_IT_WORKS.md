@@ -10,7 +10,9 @@ Change the date, time and place in the sidebar.
   and Prince govern for the hole day: the rest according to the six parts of the day" (Compendium Heptarchiae
   Mysticae; Peterson PDF p160).
 - **When the day begins.** Dee was never told. The app's default is **local sunrise**: the Sun's upper edge on a
-  horizon of -0.833° (refraction), lowered for your elevation. LMT midnight is an option in the sidebar. With no
+  horizon of -0.833° (refraction), lowered for your elevation. The elevation is the ground height of the spot,
+  looked up from open elevation data (AWS Terrain Tiles; Open-Meteo over water or as a stand-by) or taken from your
+  profile at home, plus 1.7 m for your eyes; it can be typed over. LMT midnight is an option in the sidebar. With no
   sunrise (polar day or night) the day falls back to LMT midnight, and this is flagged.
 - **The six watches** are six equal parts of the time from sunrise to the next sunrise. Each watch has six of the
   42 ministers, in Dee's letters (one angel per letter) and James's seven-letter names (James App. A, PDF p194).

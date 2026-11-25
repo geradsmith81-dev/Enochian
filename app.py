@@ -28,6 +28,9 @@ import calendar_pages as cp
 _ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'assets', 'sidereal_enochian_icon.ico')
 st.set_page_config(page_title='Sidereal chart · Enochian reading', layout='wide',
                    page_icon=Image.open(_ICON) if os.path.exists(_ICON) else None)
+import desktop as dk  # noqa: E402  (desktop-only controls; inert on the hosted copy)
+
+dk.require_password(st)
 st.markdown(theme.css(), unsafe_allow_html=True)
 st.markdown(cp.css(), unsafe_allow_html=True)
 # 'Enochian script' (sidebar): the screen spelled in John Dee's Enochian letters; the switch itself stays in English
@@ -37,11 +40,68 @@ if enochian_script.on():
 
 
 
+def _on_cleared():
+    st.cache_data.clear()
+    user_profile.forget()          # the saved profile was deleted with the stored data
+
+
 def footer():
-    """Credit line at the bottom of every page (user request, Nov 2026)."""
+    """Credit line at the bottom of every page (user request, Nov 2026), then the desktop-only controls."""
     st.divider()
     st.markdown("<p style='text-align:center; opacity:0.85; font-size:0.9rem; margin:0.2rem 0 0;'>"
                 "Developed by Gerad Smith and Kenton Copper</p>", unsafe_allow_html=True)
+    dk.desktop_controls(st, on_cleared=_on_cleared)
+
+
+def home_ground(h):
+    """Ground height (m) saved for where you live, or None when it should be looked up. Older profiles saved 0 m
+    as a default (before the automatic look-up), so 0 m counts as not known; values below the lowest land (the old
+    -500 m bug value in the Oracle) too."""
+    e = h.get('elev') if h else None
+    if e is None or abs(float(e)) < 0.5 or float(e) < places.ELEV_MIN - 1:
+        return None
+    return float(e)
+
+
+def ground_box(lat, lon, home_elev=None):
+    """Elevation box (user request, Nov 2026: 'like in the Sidereal Oracle'). It starts at the ground height of where
+    you live when this is your home place, otherwise at the height looked up for the exact spot from open elevation
+    data (places.lookup_elevation: AWS Terrain Tiles, Open-Meteo over water or as a stand-by), 0 m if neither can be
+    reached. It starts again whenever the place changes and can always be typed over. Returns the eye level used for
+    the chart: ground + places.EYE_HEIGHT_M. (Also re-seeded when Streamlit dropped the box's own value.)"""
+    ss = st.session_state
+    here = (round(float(lat), 4), round(float(lon), 4), home_elev)
+    if ss.get('c_elev_for') != here or 'c_elev' not in ss:
+        ss['c_elev_for'] = here
+        if home_elev is not None:
+            found, src = float(home_elev), 'home'
+        else:
+            found, src = places.lookup_elevation(lat, lon)
+            src = src or 'none'
+        ss['c_elev_src'], ss['c_elev_found'], ss['c_elev'] = src, float(found or 0.0), float(found or 0.0)
+    src, shown = ss.get('c_elev_src', 'none'), ss.get('c_elev_found', 0.0)
+    ground = st.number_input('Ground elevation (m above sea level)', places.ELEV_MIN, places.ELEV_MAX, step=1.0,
+                             format='%.0f', key='c_elev',
+                             help=({'home': 'Starts at the elevation of where you live (your profile). ',
+                                    'none': 'The elevation data could not be reached (no internet?), so this starts at '
+                                            '0 m. Type it in if you know it. '}.get(src)
+                                   or f'Looked up for this spot from {places.SOURCE_TEXT[src]}. '
+                                      'Type over it if you know better. ')
+                                  + f'The chart is worked out for your eyes, {places.EYE_HEIGHT_M:g} m above the '
+                                    'ground. Elevation changes sunrise, and so the start of the Heptarchic day and its '
+                                    'six watches, slightly.')
+    eye = float(ground) + places.EYE_HEIGHT_M
+    typed = abs(float(ground) - shown) >= 0.5
+    if src == 'home':
+        st.caption(f'Ground {ground:.0f} m' + (' (typed in).' if typed else ': where you live (your profile).')
+                   + f' Eye level {eye:.1f} m.')
+    elif src in places.SOURCE_TEXT:
+        st.caption((f'Ground {ground:.0f} m (typed in; looked up: {shown:.0f} m).' if typed else
+                    f'Ground {ground:.0f} m, looked up for this spot '
+                    f'({"AWS Terrain Tiles" if src == "tiles" else "Open-Meteo"}).') + f' Eye level {eye:.1f} m.')
+    else:
+        st.caption(f'Elevation data not reachable: ground {ground:.0f} m. Eye level {eye:.1f} m.')
+    return eye
 
 
 @st.cache_data(show_spinner=False)
@@ -62,10 +122,12 @@ def run(utc, lat, lon, elev, convention):
 
 # ---------------- inputs ----------------
 enochian_script.switch()       # first in the sidebar, always in English, so it is easy to find and switch back
+user_profile.device_sync()     # online: fill the profile in again from this device ("Remember me on this device")
 user_profile.sidebar_card()
 prof = user_profile.get()
 home, birth = prof.get('home'), prof.get('birth')
 MODE_NOW, MODE_BIRTH, MODE_PICK = 'Now, where I live', 'My birth chart', 'A date and place I choose'
+_main = st.container()         # main area, for the footer when the sidebar stops the page early
 
 with st.sidebar:
     st.header('Chart input')
@@ -80,20 +142,21 @@ with st.sidebar:
         now = dt.datetime.now(ZoneInfo(tzname)) if tzname else dt.datetime.now(dt.timezone.utc)
         local_naive = now.replace(tzinfo=None, second=0, microsecond=0)
         d, tm = local_naive.date(), local_naive.time()
-        place, lat, lon, elev = f"{home['name']}, {home['country']}", home['lat'], home['lon'], float(home['elev'])
+        place, lat, lon = f"{home['name']}, {home['country']}", home['lat'], home['lon']
         tz = now.utcoffset().total_seconds() / 3600
         tz_iana = tzname
         st.caption(f"{place} · {local_naive:%d %b %Y, %H:%M} local time (UTC{tz:+.2f}) · "
                    f"{'your device position' if home['src'] == 'gps' else 'from your profile'}")
         st.button('Update to this minute', icon=':material/refresh:', width='stretch')
+        elev = ground_box(lat, lon, home_ground(home))
     elif mode == MODE_BIRTH:
         local_naive = user_profile.birth_local(birth)
         d, tm = local_naive.date(), local_naive.time()
         place, lat, lon, tz = birth['place'], birth['lat'], birth['lon'], float(birth['utc_offset'])
-        near_home = home and abs(home['lat'] - lat) < 0.02 and abs(home['lon'] - lon) < 0.02
-        elev = float(home['elev']) if near_home else 0.0
+        near_home = bool(home) and abs(home['lat'] - lat) < 1e-3 and abs(home['lon'] - lon) < 1e-3
         tz_iana = birth.get('tz')
         st.caption(f"{user_profile.birth_text(birth)} · UTC{tz:+.2f}. Change it with Edit profile.")
+        elev = ground_box(lat, lon, home_ground(home) if near_home else None)
     else:
         today = dt.date.today()
         st.markdown('**Date**')
@@ -117,6 +180,8 @@ with st.sidebar:
             if not hits:
                 st.warning('No match in the gazetteer (places with population ≥ 1000). Try another spelling '
                            'or enter coordinates manually.')
+                with _main:
+                    footer()
                 st.stop()
             pick = st.selectbox('Matches', range(len(hits)), format_func=lambda i: places.label(hits[i]))
             hit = hits[pick]
@@ -127,9 +192,8 @@ with st.sidebar:
             lat = st.number_input('Latitude (°N)', -90.0, 90.0, 51.5, 0.0001, format='%.4f')
             lon = st.number_input('Longitude (°E)', -180.0, 180.0, 0.0, 0.0001, format='%.4f')
             tzname = None
-        is_home = bool(home) and abs(home['lat'] - lat) < 0.02 and abs(home['lon'] - lon) < 0.02
-        elev = st.number_input('Elevation (m)', 0.0, 9000.0, float(home['elev']) if is_home else 0.0, 10.0,
-                               help='Not in the gazetteer; affects sunrise slightly.')
+        is_home = (not manual) and bool(home) and abs(home['lat'] - lat) < 1e-3 and abs(home['lon'] - lon) < 1e-3
+        elev = ground_box(lat, lon, home_ground(home) if is_home else None)
         local_naive = dt.datetime.combine(d, tm)
         if tzname:
             auto_off, tz_note = places.utc_offset_hours(tzname, local_naive)

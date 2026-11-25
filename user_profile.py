@@ -2,10 +2,16 @@
 Modelled on the profile of the Sidereal Oracle app (user request).
 
 Where it is kept
-  * Desktop app (started with "Start app.bat", which sets ENOCHIAN_LOCAL_PROFILE=1): in the folder profile/ inside
-    the app (profile.json and avatar.png), so it is there next time. It never leaves the computer.
-  * Online (Streamlit Community Cloud) or any other start: only while the app is open in that browser tab.
-    Nothing is written to the server's disk, which every visitor shares.
+  * Desktop app (started with "Start app.pyw"; tools/launch.py sets ENOCHIAN_PROFILE_DIR): in
+    %LOCALAPPDATA%\SiderealEnochianChart\profile (profile.json and avatar.png), so it is there next time.
+    It never leaves the computer. Only the person at this computer reads or changes it: when the app is shared
+    on the local network, visitors from other devices get a profile that lasts only while their tab is open.
+    Older versions kept it in the folder profile/ inside the app; the launcher moves that folder once.
+  * Online (Streamlit Community Cloud) or any other start: only while the app is open in that browser tab,
+    unless the visitor ticks "Remember me on this device". Then the profile is also kept in that browser's own
+    storage (localStorage, on the visitor's phone, tablet or computer) and filled in again next time, also after the
+    app has been rebooted. Nothing is ever written to the server's disk, which every visitor shares.
+    "Forget me on this device" (or "Delete my profile") deletes the stored copy.
 
 Where you live
   Typed as a town (place search), or found with "Use my location": the browser asks the device for its position
@@ -15,12 +21,14 @@ Where you live
 import base64
 import calendar
 import datetime as dt
+import hashlib
 import html
 import io
 import json
 import os
 import re
 import shutil
+import uuid
 
 import streamlit as st
 from PIL import Image, ImageOps
@@ -28,17 +36,35 @@ from PIL import Image, ImageOps
 import places
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DIR = os.path.join(HERE, 'profile')
-LOCAL = os.environ.get('ENOCHIAN_LOCAL_PROFILE') == '1'
+DIR = os.environ.get('ENOCHIAN_PROFILE_DIR') or os.path.join(HERE, 'profile')
+STORE = bool(os.environ.get('ENOCHIAN_PROFILE_DIR'))   # set only by tools/launch.py (desktop copy)
 KEY = 'enochian_profile'
 MAX_NAME = 40
 MAX_UPLOAD_MB = 15
+MAX_PIXELS = 50_000_000      # larger pictures (after JPEG reduction on load) are refused
 AVATAR_PX = 256
 BORDER = '#bde188'          # aurora green (theme.PALETTE['aurora'])
 GPS = 'pf_gps'
 
 
 # ---------------- storage ----------------
+def _local():
+    """True when the profile is kept on this computer's disk for this visitor: the desktop copy, and the
+    visitor is the person at this computer (not a visitor from another device while the app is shared)."""
+    if not STORE:
+        return False
+    try:
+        import desktop as dk
+        return dk.client_is_local(st)
+    except Exception:
+        return False
+
+
+def forget():
+    """Drop the profile held for this browser tab (after the stored data was cleared)."""
+    st.session_state.pop(KEY, None)
+
+
 def _read_json(name, default):
     try:
         with open(os.path.join(DIR, name), encoding='utf-8') as f:
@@ -80,7 +106,7 @@ def _write_disk(prof):
 def get():
     """The current profile: dict(name, avatar=PNG bytes or None, birth=dict or None, home=dict or None)."""
     if KEY not in st.session_state:
-        st.session_state[KEY] = _read_disk() if LOCAL else dict(name='', avatar=None, birth=None, home=None)
+        st.session_state[KEY] = _read_disk() if _local() else dict(name='', avatar=None, birth=None, home=None)
     return st.session_state[KEY]
 
 
@@ -88,15 +114,186 @@ def save(name, avatar, birth, home):
     prof = dict(name=clean_name(name), avatar=avatar, birth=_valid_birth(birth), home=_valid_home(home))
     st.session_state[KEY] = prof
     st.session_state.pop('chart_search', None)       # the place search starts again from the (new) home place
-    if LOCAL:
+    if _local():
         _write_disk(prof)
 
 
 def delete():
     """Remove the profile from the screen and, on this computer, delete the profile folder."""
     st.session_state[KEY] = dict(name='', avatar=None, birth=None, home=None)
-    if LOCAL and os.path.isdir(DIR):
+    if _local() and os.path.isdir(DIR):
         shutil.rmtree(DIR, ignore_errors=True)
+    set_remember(False)                                  # online: also delete the copy kept in this browser
+
+
+# ---------------- "Remember me on this device" (online only) ----------------
+# User request (Nov 2026): the profile can be kept on the visitor's own phone, tablet or computer, so it is there
+# again after the app has been rebooted or the tab closed. Ported from the Sidereal Oracle (profile only: this app has
+# no friends list). The browser's own storage (localStorage) holds one JSON text: the profile, with the picture as a
+# small JPEG. A tiny component (st.components.v2: JavaScript running in the visitor's browser) reads it once per
+# session and writes it whenever the profile changes. It is opt-in, and the server keeps nothing.
+DEVICE_FORMAT = 'sidereal-enochian-device'
+DEVICE_MAX_CHARS = 2_000_000          # browsers allow about 5 MB per site
+REMEMBER = '_dev_remember'            # True: keep this browser's stored copy up to date
+_STORE_JS = """
+export default function (component) {
+  const { data, setStateValue } = component;
+  const KEY = "sidereal-enochian-profile-v1";
+  const g = (window.__siderealEnochianStore = window.__siderealEnochianStore || {});
+  const d = data || {};
+  let ls = null;
+  try { ls = window.localStorage; ls.setItem("__se_test", "1"); ls.removeItem("__se_test"); } catch (e) { ls = null; }
+  if (d.op === "load") {
+    if (g.loadedFor === d.sid) { return; }
+    g.loadedFor = d.sid;
+    let v = null;
+    try { v = ls ? ls.getItem(KEY) : null; } catch (e) { v = null; }
+    setStateValue("stored", JSON.stringify({ sid: d.sid, ok: !!ls, value: v }));
+  } else if (d.op === "save" || d.op === "forget") {
+    let ok = true;
+    if (g.lastNonce !== d.nonce) {
+      try { if (d.op === "save") { ls.setItem(KEY, d.payload); } else { ls.removeItem(KEY); } }
+      catch (e) { ok = false; }
+      g.lastNonce = d.nonce;
+      g.lastOk = ok;
+    } else {
+      ok = g.lastOk;
+    }
+    setStateValue("saved", JSON.stringify({ nonce: d.nonce, ok: ok }));
+  }
+}
+"""
+_store = None
+try:                                  # registered always: on the desktop it serves visitors from other devices
+    _store = st.components.v2.component('enochian_device_store', js=_STORE_JS, isolate_styles=False)
+except Exception:                     # an older Streamlit without st.components.v2: the feature is simply not offered
+    _store = None
+
+_jpeg_cache = {}
+
+
+def _jpeg_b64(png):
+    """Profile picture (PNG bytes) -> small JPEG as base64 text, for the browser's storage."""
+    if not png:
+        return None
+    h = hashlib.sha1(png).hexdigest()
+    if h not in _jpeg_cache:
+        im = Image.open(io.BytesIO(png)).convert('RGB')
+        out = io.BytesIO()
+        im.save(out, format='JPEG', quality=85, optimize=True)
+        if len(_jpeg_cache) > 50:
+            _jpeg_cache.clear()
+        _jpeg_cache[h] = base64.b64encode(out.getvalue()).decode()
+    return _jpeg_cache[h]
+
+
+def _picture_from_store(b64):
+    try:
+        return to_avatar(base64.b64decode(b64)) if b64 else None
+    except Exception:
+        return None                   # a damaged picture is dropped; the rest is still used
+
+
+def device_payload():
+    """The text kept in the browser: the profile (name, picture, birth details, where you live)."""
+    p = get()
+    return json.dumps({'format': DEVICE_FORMAT, 'version': 1,
+                       'profile': {'name': p['name'], 'birth': p['birth'], 'home': p.get('home'),
+                                   'picture_jpeg_base64': _jpeg_b64(p['avatar'])}},
+                      ensure_ascii=False, separators=(',', ':'))
+
+
+def parse_device(text):
+    """Text from the browser's storage -> profile dict, or None if it is not usable."""
+    try:
+        if not text or len(text) > DEVICE_MAX_CHARS:
+            return None
+        d = json.loads(text)
+        if not isinstance(d, dict) or d.get('format') != DEVICE_FORMAT:
+            return None
+        p = d.get('profile') or {}
+        return dict(name=clean_name(p.get('name')), avatar=_picture_from_store(p.get('picture_jpeg_base64')),
+                    birth=_valid_birth(p.get('birth')), home=_valid_home(p.get('home')))
+    except Exception:
+        return None
+
+
+def device_available():
+    """True when "Remember me on this device" can be offered (online, and the browser allows storage)."""
+    ss = st.session_state
+    return _store is not None and bool(ss.get('_dev_loaded')) and bool(ss.get('_dev_ok'))
+
+
+def remembered():
+    return bool(st.session_state.get(REMEMBER))
+
+
+def set_remember(on):
+    """Tick or untick "Remember me on this device". Unticking deletes the browser's stored copy."""
+    ss = st.session_state
+    if on and not ss.get(REMEMBER):
+        ss[REMEMBER] = True
+        ss.pop('_dev_sent', None)                        # write the current profile at the next run
+    elif not on and ss.get(REMEMBER):
+        ss[REMEMBER] = False
+        ss['_dev_forget'] = uuid.uuid4().hex[:12]        # delete the stored copy at the next run
+
+
+def _apply_loaded(prof):
+    ss = st.session_state
+    cur = get()
+    if cur['name'] or cur['avatar'] or cur['birth'] or cur['home']:
+        return                                           # the visitor already typed a profile: keep that
+    ss[KEY] = prof
+    for k in ('chart_search', 'chart_mode'):             # the chart opens again at "Now, where I live"
+        ss.pop(k, None)
+
+
+def device_sync():
+    """Run once at the top of every run (online only): read the browser's stored copy once per session, and write
+    it again whenever the profile has changed. Mounted inside a hidden container."""
+    if _store is None or _local():        # at this computer the profile is kept on disk instead
+        return
+    ss = st.session_state
+    sid = ss.setdefault('_dev_sid', uuid.uuid4().hex)
+    if not ss.get('_dev_loaded'):
+        cmd = {'op': 'load', 'sid': sid}
+    elif ss.get('_dev_forget'):
+        cmd = {'op': 'forget', 'nonce': ss['_dev_forget']}
+    elif ss.get(REMEMBER):
+        text = device_payload()
+        nonce = hashlib.sha1(text.encode('utf-8')).hexdigest()[:16]
+        cmd = {'op': 'idle'} if ss.get('_dev_sent') == nonce else {'op': 'save', 'nonce': nonce, 'payload': text}
+    else:
+        cmd = {'op': 'idle'}
+    with st.container(key='enochian_device_box'):
+        st.markdown('<style>.st-key-enochian_device_box{display:none !important;}</style>', unsafe_allow_html=True)
+        try:
+            res = _store(key='enochian_device_store', data=cmd,
+                         on_stored_change=lambda: None, on_saved_change=lambda: None)
+        except Exception:
+            return
+    try:
+        get_ = res.get if hasattr(res, 'get') else (lambda k, d=None: getattr(res, k, d))
+        stored = json.loads(get_('stored') or 'null')
+        saved = json.loads(get_('saved') or 'null')
+    except Exception:
+        stored = saved = None
+    if not ss.get('_dev_loaded') and isinstance(stored, dict) and stored.get('sid') == sid:
+        ss['_dev_loaded'] = True
+        ss['_dev_ok'] = bool(stored.get('ok'))
+        got = parse_device(stored.get('value'))
+        if got:
+            ss[REMEMBER] = True
+            _apply_loaded(got)
+            ss['_dev_sent'] = hashlib.sha1(device_payload().encode('utf-8')).hexdigest()[:16]
+    if isinstance(saved, dict) and saved.get('nonce') == cmd.get('nonce'):
+        if cmd['op'] == 'forget':
+            ss.pop('_dev_forget', None)
+            ss.pop('_dev_sent', None)
+        else:
+            ss['_dev_sent'] = cmd['nonce']
+            ss['_dev_save_failed'] = not saved.get('ok', True)
 
 
 # ---------------- validation ----------------
@@ -134,10 +331,14 @@ def _valid_home(h):
         lat, lon = float(h['lat']), float(h['lon'])
         if not (-90 <= lat <= 90 and -180 <= lon <= 180):
             return None
-        elev = min(max(float(h.get('elev') or 0.0), 0.0), 9000.0)
+        # ground height in whole metres within places.ELEV_MIN..ELEV_MAX (Dead Sea shore to Everest), or None when
+        # not known yet (it is then looked up from open elevation data where it is needed)
+        e = h.get('elev')
+        elev = None if e is None or float(e) < places.ELEV_MIN - 1 else \
+            round(min(max(float(e), places.ELEV_MIN), places.ELEV_MAX))
         return dict(name=clean_name(h['name']), country=clean_name(h.get('country', '')),
                     lat=round(lat, 5), lon=round(lon, 5), tz=str(h['tz'])[:64] if h.get('tz') else None,
-                    elev=round(elev), src='gps' if h.get('src') == 'gps' else 'town')
+                    elev=elev, src='gps' if h.get('src') == 'gps' else 'town')
     except (KeyError, ValueError, TypeError):
         return None
 
@@ -160,9 +361,21 @@ def home_text(h):
 
 
 # ---------------- pictures ----------------
+class PictureTooLarge(ValueError):
+    pass
+
+
 def to_avatar(file_bytes):
-    """Picture -> square PNG, AVATAR_PX pixels, turned upright from the camera's EXIF."""
-    im = ImageOps.exif_transpose(Image.open(io.BytesIO(file_bytes))).convert('RGB')
+    """Picture -> square PNG, AVATAR_PX pixels, turned upright from the camera's EXIF.
+    A JPEG is reduced while it is decoded; pictures above MAX_PIXELS are refused (PictureTooLarge)."""
+    im = Image.open(io.BytesIO(file_bytes))
+    if im.format == 'JPEG':
+        im.draft('RGB', (AVATAR_PX * 4, AVATAR_PX * 4))
+    w, h = im.size
+    if w * h > MAX_PIXELS:
+        raise PictureTooLarge(f'{w} x {h} pixels')
+    im.thumbnail((AVATAR_PX * 4, AVATAR_PX * 4))
+    im = ImageOps.exif_transpose(im).convert('RGB')
     s = min(im.size)
     left, top = (im.width - s) // 2, (im.height - s) // 2
     im = im.crop((left, top, left + s, top + s)).resize((AVATAR_PX, AVATAR_PX), Image.LANCZOS)
@@ -278,6 +491,8 @@ def set_gps_for_test(lat, lon, acc=None):
 def _start_edit():
     """Fresh state each time the window opens (a cancelled edit leaves nothing behind)."""
     st.session_state.pop(GPS, None)
+    for k in ('pf_home_elev', 'pf_home_elev_for', 'pf_home_elev_src'):     # the elevation box starts afresh too
+        st.session_state.pop(k, None)
     h = get().get('home') or {}
     if h.get('src') == 'gps':
         st.session_state[GPS] = dict(lat=h['lat'], lon=h['lon'], acc=None, saved=True)
@@ -312,6 +527,9 @@ def edit_form():
         else:
             try:
                 new_av = to_avatar(data)
+            except PictureTooLarge:
+                err = (f'That picture has more than {MAX_PIXELS // 1_000_000} million pixels. '
+                       'Please choose a smaller one.')
             except Exception:
                 err = 'That file could not be read as a picture. Please try a JPG or PNG.'
     if err:
@@ -384,26 +602,70 @@ def edit_form():
                              format_func=lambda k: places.label(hhits[k]), key='pf_home_pick')
             hh = hhits[j]
     if hh:
-        elev = st.number_input('Ground elevation where you live (metres above sea level)', 0.0, 9000.0,
-                               float(h0.get('elev') or 0.0), 10.0, key='pf_home_elev',
-                               help='Optional. It changes sunrise, and so the start of the Heptarchic day, slightly.')
+        # ground height (user request, Nov 2026: 'like in the Sidereal Oracle'): the saved value for the same place,
+        # else looked up for the exact spot (your device's position, or the town) from open elevation data. Older
+        # profiles saved 0 m by default, so a saved 0 m is looked up again. Also re-seeded when Streamlit dropped the
+        # box's own value (it forgets a widget's value while the window is closed).
+        tol = 2e-4 if gps else 1e-3
+        same_place = bool(h0) and abs(hh['lat'] - h0['lat']) < tol and abs(hh['lon'] - h0['lon']) < tol
+        here_h = (round(hh['lat'], 4), round(hh['lon'], 4))
+        if ss.get('pf_home_elev_for') != here_h or 'pf_home_elev' not in ss:
+            ss['pf_home_elev_for'] = here_h
+            saved = h0.get('elev') if same_place else None
+            if saved is not None and (abs(float(saved)) < 0.5 or float(saved) < places.ELEV_MIN - 1):
+                saved = None
+            if saved is not None:
+                v, src = float(saved), 'saved'
+            else:
+                v, src = places.lookup_elevation(hh['lat'], hh['lon'])
+            ss['pf_home_elev'] = float(v or 0.0)
+            ss['pf_home_elev_src'] = src or 'none'
+        src = ss.get('pf_home_elev_src', 'none')
+        elev = st.number_input('Ground elevation where you live (metres above sea level)', places.ELEV_MIN,
+                               places.ELEV_MAX, step=1.0, format='%.0f', key='pf_home_elev',
+                               help='Filled in by itself for the exact spot from open elevation data (AWS Terrain '
+                                    'Tiles: SRTM, USGS 3DEP, GMTED2010 and others; Open-Meteo over water or when they '
+                                    'cannot be reached). Type over it if you know better. The chart is worked out for '
+                                    f'your eyes, {places.EYE_HEIGHT_M:g} m above the ground. It changes sunrise, and so '
+                                    'the start of the Heptarchic day, slightly.')
+        st.caption({'tiles': 'Ground height read for this spot from open elevation data (AWS Terrain Tiles).',
+                    'open-meteo': 'Ground height read for this spot from a terrain map (Open-Meteo, Copernicus DEM).',
+                    'saved': 'Ground height as saved in your profile.',
+                    'none': 'The elevation data could not be reached, so this starts at 0 m. Type it in if you '
+                            'know it.'}.get(src, '')
+                   + f' Eye level used for the chart: {float(elev) + places.EYE_HEIGHT_M:.1f} m.')
         home = _valid_home(dict(name=hh['name'], country=hh['country'], lat=hh['lat'], lon=hh['lon'], tz=hh['tz'],
                                 elev=elev, src='gps' if gps else 'town'))
-        st.caption(f"{hh['name']}, {hh['country']} · {hh['lat']:.4f}°, {hh['lon']:.4f}° · time zone {hh['tz']}")
+        st.caption(f"{hh['name']}, {hh['country']} · {hh['lat']:.4f}°, {hh['lon']:.4f}° · ground {home['elev']:.0f} m · "
+                   f"time zone {hh['tz']}")
 
-    if LOCAL:
-        st.caption('Your profile is saved on this computer, in the app\'s "profile" folder, and never leaves it.')
+    local = _local()
+    remember = None
+    if local:
+        st.caption('Your profile is saved on this computer, in your user data folder '
+                   '(%LOCALAPPDATA%\\SiderealEnochianChart\\profile), and never leaves it.')
+    elif device_available():
+        remember = st.checkbox('Remember me on this device', value=remembered(), key='pf_remember',
+                               help='Keeps your profile in this browser, on this phone, tablet or computer only, so it '
+                                    'is here next time you open the app, also after the app has been restarted. '
+                                    'Nothing is stored on the server.')
+        st.caption('Ticked: your profile is kept in this browser on this device, and nowhere else. Do not tick it on '
+                   'a shared or borrowed device. Not ticked: it is kept only while the app is open in this tab.')
     else:
-        st.caption('Online, your profile is kept only while the app is open in this tab; nothing is stored on '
-                   'the server.')
+        st.caption('Online, your profile is kept only while the app is open in this tab; nothing is stored on the '
+                   'server.' + (' This browser does not allow the app to remember you (private browsing?).'
+                                if _store is not None and st.session_state.get('_dev_loaded') else ''))
     c1, c2, c3 = st.columns(3)
     saved = c1.button('Save', type='primary', width='stretch', disabled=bool(err), key='pf_save')
     if saved:
         save(name, show, birth if has_birth else None, home)
+        if remember is not None:
+            set_remember(remember)
     cancel = c2.button('Cancel', width='stretch', key='pf_cancel')
     wipe = c3.button('Delete my profile', width='stretch', key='pf_delete',
                      help='Removes your name, picture, birth details and home place'
-                          + (' and deletes the profile folder on this computer.' if LOCAL else '.'))
+                          + (' and deletes the profile folder on this computer.' if local else
+                             ', and the copy remembered on this device.'))
     if wipe:
         delete()
     return saved or cancel or wipe
@@ -433,4 +695,24 @@ def sidebar_card():
         if st.button(label, key='profile_btn', icon=':material/account_circle:', width='stretch'):
             _start_edit()
             edit_dialog()
+        if not _local() and device_available():
+            if remembered():
+                st.caption(':material/smartphone: Remembered on this device.'
+                           + (' **Could not save the latest changes: the browser\'s storage is full.**'
+                              if st.session_state.get('_dev_save_failed') else ''))
+                if st.button('Forget me on this device', key='forget_btn', icon=':material/delete:', width='stretch',
+                             help='Deletes your profile from this browser\'s storage. It stays on the screen until '
+                                  'you close the app.'):
+                    set_remember(False)
+                    st.toast('This device will no longer remember you.')
+                    st.rerun()
+            elif p['name'] or p['avatar'] or p['birth'] or p['home']:
+                if st.button('Remember me on this device', key='remember_btn', icon=':material/smartphone:',
+                             width='stretch',
+                             help='Keeps your profile in this browser on this device, so it is here next time, also '
+                                  'after the app has been restarted. Nothing is stored on the server. Not for shared '
+                                  'or borrowed devices.'):
+                    set_remember(True)
+                    st.toast('This device will remember you.')
+                    st.rerun()
         st.divider()

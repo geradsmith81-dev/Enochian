@@ -1,8 +1,14 @@
 [server]
+maxUploadSize = 15
+fileWatcherType = "none"
+runOnSave = false
 headless = true
 
 [browser]
 gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
 
 # The app is always dark (aurora over snow and spruce). The same colours are given for the light slot, so that a
 # browser, tablet or phone in light mode, or Light chosen in Streamlit's menu, still shows the dark theme.

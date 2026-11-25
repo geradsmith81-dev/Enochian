@@ -64,6 +64,9 @@ C. EVERY LATER UPDATE (each time you get a new SiderealEnochianApp_github.zip)
    An earlier update added new files (calendar_pages.py, ritual_calendar.py, workings.py,
    enochian_script.py, HOW_IT_WORKS.md, LICENSE, assets\fonts\...): dragging
    everything in, as above, uploads them too. Nothing needs deleting.
+   The November 2026 security update adds desktop.py and requirements.in, and
+   replaces requirements.txt with a list of exact versions and checksums. Drag
+   everything in as usual.
 
 
 D. THE PHONE LAUNCHER (optional, once)
@@ -92,8 +95,12 @@ Full steps are in the launcher's README.md.
 NOTES
 -----
 - On the website your profile (name, picture, birth details) is kept only while the
-  browser tab is open; it is not saved on the server. The desktop app on your own
-  computer keeps it in its private "profile" folder, which is never uploaded.
+  browser tab is open, unless you tick "Remember me on this device" (in Edit profile,
+  or the button under it in the sidebar). Then it is kept in that browser on that
+  phone or computer, and comes back after the app has been rebooted. It is never saved
+  on the server. "Forget me on this device" removes it. The desktop app on your own
+  computer keeps it in %LOCALAPPDATA%\SiderealEnochianChart\profile, outside the app
+  folder, so it is never uploaded.
 - The NASA file "de440s.bsp" is deliberately not in the zip: it is larger than GitHub's
   25 MB upload limit, and the app downloads it by itself.
 - The "Workings" links open esotericarchives.com, so they need the internet.
