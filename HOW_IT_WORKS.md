@@ -60,7 +60,19 @@ a **.csv** table. Each occasion is a one-minute event at its exact JPL time.
 
 ### 6. Enochian script
 The **Enochian script** switch at the top of the sidebar spells the screen in Dee's Enochian letters (his table of
-6 May 1583), the same as in The Foul-Mouthed Oracle. The words stay English underneath. Digits, symbols and the
+6 May 1583). The words stay English underneath. Digits, symbols and the
 switch itself stay readable. Font: Oracle Enochian (CC BY-SA 4.0, drawings by Лорд Алекс, Wikimedia Commons).
+
+### 7. The (i) buttons
+The small **(i)** buttons beside each part of the screen explain Dee's terms and each angelic name shown, once per
+page; the whole glossary is on the About page. Every name is checked against D. C. Laycock, *The Complete Enochian
+Dictionary* (revised edition 1994), and cited by page. Where Laycock differs from the app's sources (Butmono's planet;
+the compass points of eight zodiac Kings), the button says so and the app keeps Peterson and James.
+
+The **names** of the Kings, Princes, ministers and angels are buttons too. A King's or Prince's window says who he is,
+how he appeared to Dee and what he does (Dee, *De Heptarchia Mystica*, chapters 3 and 4). The six parts of the day are
+shown as rows: Dee's seven letters first, then James's seven names, each with its own window. Dee set each King's 42
+ministers in six rows of seven letters, and also recorded that the ministers are six, with names of seven letters
+each; he noted that he could not reconcile the two reckonings.
 
 Valid dates: 1850–2149, the range of DE440s.

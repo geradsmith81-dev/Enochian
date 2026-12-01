@@ -16,6 +16,9 @@ system**, with a **ritual calendar** of the Heptarchic workings, modelled on the
   (with local visibility), all timed with JPL DE440s. Each working links to Peterson's editions of Dee's texts on
   esotericarchives.com, and no ritual text is copied. A year can be saved as an **.ics** calendar file.
 - **Enochian script:** a sidebar switch spells the screen in Dee's Enochian letters (the words stay English).
+- **Tap-to-explain glossary:** small (i) buttons beside each part of the screen explain Dee's terms and every angelic
+  name shown (Kings, Princes, zodiac Kings, Governors, Aethyrs, letters), each name checked against Laycock's
+  *Complete Enochian Dictionary* and cited by page. The full glossary is on the About page.
 - Place search over about 170,000 GeoNames places, with automatic historical time zones, and an optional profile
   (on the web kept for the browser session, or in the visitor's own browser with "Remember me on this device").
 
@@ -59,6 +62,9 @@ hashes (generated with `uv pip compile requirements.in --universal --python-vers
   (Wikimedia Commons), CC BY-SA 4.0, so the font is CC BY-SA 4.0 (see `assets/fonts/OracleEnochian-LICENSE.txt`).
 - Planetary data: NASA JPL DE440s via Skyfield. Places: GeoNames (CC BY 4.0). Time zones: IANA tz database.
   Dee's texts are linked (not copied) from Joseph H. Peterson's esotericarchives.com.
+- Glossary (`glossary.py`, `glossary_names.csv`): the explanations are the app's own words; each angelic name is
+  checked against D. C. Laycock, *The Complete Enochian Dictionary* (revised edition 1994; Weiser 2001) and cited
+  by page. No text is copied from the dictionary.
 
 ## Security and privacy
 

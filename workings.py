@@ -52,8 +52,9 @@ WORKINGS = {
     'watch_ministers': dict(
         title='The ministers of the watch',
         when='Each of the six equal parts of the Heptarchic day',
-        about=("'The rest according to the six parts of the day': six of the 42 ministers serve each part. The "
-               "app shows Dee's letters and James's seven-letter names side by side."),
+        about=("'The rest according to the six parts of the day': each part has its own row of seven of the King's "
+               "42 ministers. The app shows Dee's letters (one angel per letter) and James's seven names for each row; "
+               "tap any of them for a short note."),
         basis='sourced', cites=("Compendium Heptarchiae Mysticae; Peterson PDF p160; Liber exercitii Heptarchici "
                                 "('6 tymes 6 ... divyded into the parts of the day'); James App. A PDF p194"),
         links=['chm', 'leh']),

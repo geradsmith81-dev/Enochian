@@ -37,6 +37,7 @@ from PIL import Image
 import enochian_script
 import ritual_calendar as rc
 import calendar_pages as cp
+import glossary as gl
 
 _ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'assets', 'sidereal_enochian_icon.ico')
 st.set_page_config(page_title='Sidereal chart · Enochian reading', layout='wide',
@@ -46,10 +47,12 @@ import desktop as dk  # noqa: E402  (desktop-only controls; inert on the hosted 
 dk.require_password(st)
 st.markdown(theme.css(), unsafe_allow_html=True)
 st.markdown(cp.css(), unsafe_allow_html=True)
+st.markdown(gl.css(), unsafe_allow_html=True)
 # 'Enochian script' (sidebar): the screen spelled in John Dee's Enochian letters; the switch itself stays in English
 enochian_script.install_pyplot()           # the chart wheel is re-lettered too
 if enochian_script.on():
     st.markdown(enochian_script.css(), unsafe_allow_html=True)
+gl.new_page()                              # tap-to-explain: each term once per page
 
 
 
@@ -276,21 +279,23 @@ with left:
 with right:
     m = summary['ministers']
     st.subheader(f"Heptarchic day: {summary['weekday']}")
-    c1, c2 = st.columns(2)
-    c1.metric('King', summary['day_king'])
-    c2.metric('Prince', summary['day_prince'])
+    # the names are buttons: tap one for a short window on who he is and what he does
+    gl.names_row([('King ' + summary['day_king'], summary['day_king']),
+                  ('Prince ' + summary['day_prince'], summary['day_prince'])], 'hd', big=True)
     st.write(f"**Realm:** {summary['day_realm']}")
     if summary.get('day_start_utc'):
         st.caption(f"Day began at local sunrise {summary['day_start_utc']} UTC; next sunrise "
                    f"{summary['next_day_start_utc']} UTC · {summary['convention']}")
     else:
         st.caption(summary['convention'])
-    st.markdown(f"**Part {summary['part_of_day']} of 6 of the day — ministers**")
-    if m['part'] and m['part']['names_dee_letters']:
-        st.markdown(f"Dee's letters: `{m['part']['names_dee_letters']}`")
-        st.markdown(f"James's names: {m['part']['names_james_rotation']}")
+    gl.chips(['hept_day', 'king_prince', 'realm'] + ([] if summary.get('day_start_utc') else ['lmt']), 'hd')
+    if summary.get('part_of_day'):
+        gl.minister_row(summary['weekday'], int(summary['part_of_day']), 'ch',
+                        label=f"**Part {summary['part_of_day']} of 6 of the day — ministers** (Dee's letters, then "
+                              "James's names; tap any)")
     if m['whole_day']:
-        st.markdown(f"Whole-day six (Peterson): `{m['whole_day']['names_dee_letters']}`")
+        gl.whole_day_row(summary['weekday'], 'ch')
+    gl.chips(['watches', 'ministers', 'dee_james'] + (['whole_day_six'] if m['whole_day'] else []), 'mn')
 
     st.subheader('Part of the Earth (this location)')
     pe = summary['part_of_the_earth']
@@ -299,6 +304,10 @@ with right:
             st.markdown(f"**{p['angel']}** — {p['country']} ({p['modern_identification']}) · Aethyr **{p['aire']}** · "
                         f"{p['ministers']} ministers · King {p['zodiac_king']} ({p['sign']}) · tribe {p['tribe']} · face {p['quarter']}")
     st.caption(pe['status'])
+    for p in pe['parts']:
+        gl.names_row([(f"Governor {p['angel']}", p['angel']), (f"Aethyr {p['aire']}", p['aire']),
+                      (f"Zodiac King {p['zodiac_king']}", p['zodiac_king'])], f"pe{p.get('no', '')}")
+    gl.chips(['parts_earth', 'liber_scientiae', 'aethyr', 'tribe_face'], 'pe')
 
 fc = forecast.build(summary, tab)
 
@@ -333,6 +342,8 @@ show = tab.rename(columns={'body': 'Body', 'ecl_lon': 'Ecl. long. (°)', 'iau_co
 cols = [c for c in ['Body', 'Ecl. long. (°)', 'IAU constellation', 'Above horizon', 'Heptarchic King', 'Prince',
                     'Planet (Dee table)', 'Zodiac King', 'Tribe', 'Face'] if c in show]
 enochian_script.table(show[cols])
+gl.chips(['iau_zodiac', 'ophiuchus', 'off_zodiac', 'topocentric', 'asc_mc', 'zodiac_kings', 'enochian_letters'], 'bd',
+         names_too=list(dict.fromkeys(x for x in tab.get('zodiac_king', []) if isinstance(x, str) and x)))
 
 with st.expander('Sources and certainty'):
     st.markdown('Each statement is tagged **sourced**, **inferred**, or **app design rule**. '
