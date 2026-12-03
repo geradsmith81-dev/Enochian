@@ -1,4 +1,4 @@
-"""The user's profile: name, picture, birth details and the place where they live.
+r"""The user's profile: name, picture, birth details and the place where they live.
 Modelled on the profile of the Sidereal Oracle app (user request).
 
 Where it is kept
@@ -34,18 +34,10 @@ import streamlit as st
 from PIL import Image, ImageOps
 
 import places
-import inspect
-
-
-# Month lists open without the phone or tablet keyboard (user request, Dec 2026): filter_mode=None turns typing off in
-# the box, so the keyboard stays closed and the whole list can be scrolled. (Streamlit makes only lists of up to 10
-# items keyboard-free by itself.) An older Streamlit without filter_mode gets an ordinary box.
-_NO_TYPING = {'filter_mode': None} if 'filter_mode' in inspect.signature(st.selectbox).parameters else {}
-
-
-def month_box(where, *args, **kwargs):
-    """where.selectbox(...) without typing, for month lists."""
-    return where.selectbox(*args, **kwargs, **_NO_TYPING)
+from sharedcore.atomic import read_json_safe
+# Month lists open without the phone or tablet keyboard (user request, Dec 2026): sharedcore.ui.month_box passes
+# filter_mode=None to the selectbox, so the keyboard stays closed and the whole list can be scrolled.
+from sharedcore.ui import month_box
 
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -58,6 +50,7 @@ MAX_PIXELS = 50_000_000      # larger pictures (after JPEG reduction on load) ar
 AVATAR_PX = 256
 BORDER = '#bde188'          # aurora green (theme.PALETTE['aurora'])
 GPS = 'pf_gps'
+PROBLEM = '_pf_read_problem'          # why the stored profile could not be read (shown once)
 
 
 # ---------------- storage ----------------
@@ -66,11 +59,10 @@ def _local():
     visitor is the person at this computer (not a visitor from another device while the app is shared)."""
     if not STORE:
         return False
-    try:
-        import desktop as dk
-        return dk.client_is_local(st)
-    except Exception:
-        return False
+    import desktop as dk
+    # The launcher sets both ENOCHIAN_PROFILE_DIR and ENOCHIAN_DESKTOP. A hosted copy with only the folder variable
+    # set must not keep every visitor's profile in one file on the server (finding SA-19).
+    return dk.is_desktop() and dk.client_is_local(st)
 
 
 def forget():
@@ -79,11 +71,11 @@ def forget():
 
 
 def _read_json(name, default):
-    try:
-        with open(os.path.join(DIR, name), encoding='utf-8') as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return default
+    """The stored JSON file, or default. A damaged file is kept as <name>.bad and reported (finding SA-17)."""
+    value, problem = read_json_safe(os.path.join(DIR, name), default, expect=type(default))
+    if problem:
+        st.session_state[PROBLEM] = problem
+    return value
 
 
 def _write_json(name, obj):
@@ -120,6 +112,11 @@ def get():
     """The current profile: dict(name, avatar=PNG bytes or None, birth=dict or None, home=dict or None)."""
     if KEY not in st.session_state:
         st.session_state[KEY] = _read_disk() if _local() else dict(name='', avatar=None, birth=None, home=None)
+        problem = st.session_state.pop(PROBLEM, None)
+        if problem:
+            st.warning('Your saved profile could not be read, so it is shown empty. ' + problem
+                       + f' The file is in {DIR}. Enter your details again with Edit profile to save a new copy.',
+                       icon=':material/warning:')
     return st.session_state[KEY]
 
 

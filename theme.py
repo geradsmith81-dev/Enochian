@@ -26,7 +26,7 @@ WHEEL_THEME = dict(
     up=PALETTE['aurora'], down_face=PALETTE['night'], accent=PALETTE['alpenglow'], label_bg=PALETTE['night'])
 
 
-def css(bg_path='assets/background.jpg'):
+def css(bg_path=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'assets', 'background.jpg')):
     p = PALETTE
     bg = ''
     if os.path.exists(bg_path):

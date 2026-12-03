@@ -26,6 +26,7 @@ constellations (e.g. Cetus, Orion) get none.
 Part of the Earth: the chart location's governing Part(s) from the 91 Parts (James Book Four),
 found through an approximate app gazetteer of Ptolemaic regions (see part_of_earth).
 """
+import os
 from datetime import timedelta
 from math import sqrt
 import pandas as pd
@@ -33,13 +34,15 @@ from skyfield import almanac
 from skyfield.api import wgs84
 import sidereal_engine as se
 
+HERE = os.path.dirname(os.path.abspath(__file__))   # data files are found next to this file, whatever the working folder (SA-14)
+
 WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
-H = pd.read_csv('heptarchia_correspondences.csv', encoding='utf-8')
-MIN = pd.read_csv('heptarchia_ministers.csv', encoding='utf-8', dtype=str)
+H = pd.read_csv(os.path.join(HERE, 'heptarchia_correspondences.csv'), encoding='utf-8')
+MIN = pd.read_csv(os.path.join(HERE, 'heptarchia_ministers.csv'), encoding='utf-8', dtype=str)
 BY_DAY = H.set_index('weekday')
 BY_PLANET = H.set_index('planet_trad')
-ZK = pd.read_csv('zodiac_kings.csv', encoding='utf-8').set_index('iau_constellation')
-PARTS = pd.read_csv('parts_of_the_earth.csv', encoding='utf-8')
+ZK = pd.read_csv(os.path.join(HERE, 'zodiac_kings.csv'), encoding='utf-8').set_index('iau_constellation')
+PARTS = pd.read_csv(os.path.join(HERE, 'parts_of_the_earth.csv'), encoding='utf-8')
 
 
 def part_of_earth(lat, lon, max_km=1000.0):

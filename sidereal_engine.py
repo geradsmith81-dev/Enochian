@@ -12,19 +12,21 @@ Step 2 (zodiac): each body / chart angle is assigned to the IAU constellation
 
 Valid date range with DE440s: 1849-12-26 to 2150-01-22.
 """
+import os
 from math import atan2, cos, sin, tan, radians, degrees
 from skyfield.api import Loader, wgs84
 from skyfield.framelib import ecliptic_frame
 from skyfield.positionlib import position_of_radec
-from skyfield import nutationlib, earthlib
-from skyfield.api import load_constellation_map, load_constellation_names
+from skyfield import nutationlib
+from skyfield.api import load_constellation_names
 from skyfield.framelib import ICRS_to_J2000
 from skyfield.functions import load_bundled_npy, mxv, to_spherical
 from skyfield.precessionlib import compute_precession
 from skyfield.timelib import julian_date_of_besselian_epoch
 import numpy as _np
 
-_load = Loader('ephem')
+# the ephem folder next to this file, whatever the working folder (SA-14)
+_load = Loader(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ephem'))
 ts = _load.timescale()
 eph = _load('de440s.bsp')
 _const_name = dict(load_constellation_names())

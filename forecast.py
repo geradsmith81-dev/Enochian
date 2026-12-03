@@ -8,7 +8,11 @@ The strengths are APP INTERPRETIVE RULES: Dee gives no such judgements.
 Each rule's wording is in forecast_rules.csv and can be edited or switched off there
 (enabled = False). The conditions that trigger each rule are defined in this file.
 """
+import os
+
 import pandas as pd
+
+HERE = os.path.dirname(os.path.abspath(__file__))   # data files are found next to this file, whatever the working folder (SA-14)
 
 CLASSICAL = ['Sun', 'Moon', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn']
 CANON = {'CADAAMP': 'CADDAMP', 'ARFAOLG': 'ARFALOG'}   # Book Four table vs James App. A spellings
@@ -28,7 +32,8 @@ def _join(xs):
     return xs[0] if len(xs) == 1 else ', '.join(xs[:-1]) + ' and ' + xs[-1]
 
 
-def build(summary, tab, rules_csv='forecast_rules.csv', corr_csv='heptarchia_correspondences.csv'):
+def build(summary, tab, rules_csv=os.path.join(HERE, 'forecast_rules.csv'),
+          corr_csv=os.path.join(HERE, 'heptarchia_correspondences.csv')):
     rules = pd.read_csv(rules_csv, encoding='utf-8')
     rules = rules[rules['enabled'].astype(str).str.lower().isin(['true', '1', 'yes'])].set_index('rule_id')
     corr = pd.read_csv(corr_csv, encoding='utf-8').set_index('weekday')

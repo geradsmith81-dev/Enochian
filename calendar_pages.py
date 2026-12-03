@@ -10,6 +10,7 @@ from __future__ import annotations
 import calendar
 import datetime as dt
 import io
+import os
 from html import escape as esc
 
 import pandas as pd
@@ -22,6 +23,9 @@ import glossary as gl
 import ritual_calendar as rc
 import theme
 import workings as W
+from sharedcore import ics as ics_text
+
+HERE = os.path.dirname(os.path.abspath(__file__))   # data files are found next to this file, whatever the working folder (SA-14)
 
 P = theme.PALETTE
 WEEK = [6, 0, 1, 2, 3, 4, 5]                        # Sunday first (python weekday numbers)
@@ -31,7 +35,7 @@ KIND_LABELS = {'sun': 'Sun entries', 'planet': 'Planet entries', 'moon_in': "Moo
 
 
 def css() -> str:
-    a, g, m, n, pn, mu, al = P['aurora'], P['glow'], P['mist'], P['night'], P['panel'], P['aurora_muted'], P['alpenglow']
+    a, g, m, mu, al = P['aurora'], P['glow'], P['mist'], P['aurora_muted'], P['alpenglow']
     return f"""<style>
     .rc-card {{ background: rgba(38,37,44,0.62); border: 1px solid {mu}80; border-radius: 12px; padding: .8rem 1rem;
         margin: 0 0 .8rem; }}
@@ -414,22 +418,6 @@ def render_workings(ctx):
 
 
 # ------------------------------------------------------------------------------------------------ Occasions
-def _ics_escape(s: str) -> str:
-    return s.replace('\\', '\\\\').replace(';', '\\;').replace(',', '\\,').replace('\n', '\\n')
-
-
-def _fold(line: str) -> str:
-    b, out = line.encode('utf-8'), []
-    while len(b) > 74:
-        cut = 74
-        while (b[cut] & 0xC0) == 0x80:
-            cut -= 1
-        out.append(b[:cut].decode('utf-8'))
-        b = b' ' + b[cut:]
-    out.append(b.decode('utf-8'))
-    return '\r\n'.join(out)
-
-
 def ics(events: list[dict]) -> str:
     stamp = dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Sidereal Enochian Chart//Ritual calendar//EN',
@@ -439,10 +427,13 @@ def ics(events: list[dict]) -> str:
         L += ['BEGIN:VEVENT', f"UID:{e['kind']}-{e.get('body', e.get('phase', ''))}-{u:%Y%m%dT%H%M%S}@sidereal-enochian",
               f'DTSTAMP:{stamp}', f'DTSTART:{u:%Y%m%dT%H%M%SZ}',
               f"DTEND:{(u + dt.timedelta(minutes=1)):%Y%m%dT%H%M%SZ}",
-              'SUMMARY:' + _ics_escape(rc.title(e)), 'DESCRIPTION:' + _ics_escape(rc.detail(e) + ' (NASA JPL DE440s)'),
+              ics_text.text_prop('SUMMARY', rc.title(e)),
+              ics_text.text_prop('DESCRIPTION', rc.detail(e) + ' (NASA JPL DE440s)'),
               'END:VEVENT']
     L.append('END:VCALENDAR')
-    return '\r\n'.join(_fold(x) for x in L) + '\r\n'
+    # RFC 5545 escaping and folding from sharedcore.ics; folded at 74 octets, as this app always has, so the file
+    # is byte for byte the same as before the shared module.
+    return '\r\n'.join(ics_text.fold(x, 74) for x in L) + '\r\n'
 
 
 def render_occasions(ctx):
@@ -478,7 +469,7 @@ def render_occasions(ctx):
 # ------------------------------------------------------------------------------------------------ How / About
 def render_how(ctx):
     try:
-        with open('HOW_IT_WORKS.md', encoding='utf-8') as f:
+        with open(os.path.join(HERE, 'HOW_IT_WORKS.md'), encoding='utf-8') as f:
             st.markdown(f.read())
     except FileNotFoundError:
         st.info('HOW_IT_WORKS.md is missing from the app folder.')
@@ -508,4 +499,4 @@ def render_about(ctx):
     st.subheader('Glossary')
     gl.full_list()
     st.subheader('Sources and certainty')
-    table(pd.read_csv('uncertainty_log.csv', encoding='utf-8'))
+    table(pd.read_csv(os.path.join(HERE, 'uncertainty_log.csv'), encoding='utf-8'))

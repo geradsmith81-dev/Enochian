@@ -8,18 +8,10 @@ import datetime as dt
 import pandas as pd
 import streamlit as st
 import matplotlib
-import inspect
 
-
-# Month lists open without the phone or tablet keyboard (user request, Dec 2026): filter_mode=None turns typing off in
-# the box, so the keyboard stays closed and the whole list can be scrolled. (Streamlit makes only lists of up to 10
-# items keyboard-free by itself.) An older Streamlit without filter_mode gets an ordinary box.
-_NO_TYPING = {'filter_mode': None} if 'filter_mode' in inspect.signature(st.selectbox).parameters else {}
-
-
-def month_box(where, *args, **kwargs):
-    """where.selectbox(...) without typing, for month lists."""
-    return where.selectbox(*args, **kwargs, **_NO_TYPING)
+# Month lists open without the phone or tablet keyboard (user request, Dec 2026): sharedcore.ui.month_box passes
+# filter_mode=None to the selectbox, so the keyboard stays closed and the whole list can be scrolled.
+from sharedcore.ui import month_box  # noqa: E402
 
 matplotlib.use('Agg')
 
@@ -38,6 +30,8 @@ import enochian_script
 import ritual_calendar as rc
 import calendar_pages as cp
 import glossary as gl
+
+HERE = os.path.dirname(os.path.abspath(__file__))   # data files are found next to this file, whatever the working folder (SA-14)
 
 _ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'assets', 'sidereal_enochian_icon.ico')
 st.set_page_config(page_title='Sidereal chart · Enochian reading', layout='wide',
@@ -349,6 +343,6 @@ with st.expander('Sources and certainty'):
     st.markdown('Each statement is tagged **sourced**, **inferred**, or **app design rule**. '
                 'Sources: Peterson, *John Dee\'s Five Books of Mystery*; James, *The Enochian Evocation of Dr John Dee*; '
                 'Skinner, introduction to *Dr John Dee\'s Spiritual Diary*.')
-    enochian_script.table(pd.read_csv('uncertainty_log.csv', encoding='utf-8'))
+    enochian_script.table(pd.read_csv(os.path.join(HERE, 'uncertainty_log.csv'), encoding='utf-8'))
 
 footer()

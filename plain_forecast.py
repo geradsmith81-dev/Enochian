@@ -12,9 +12,12 @@ The everyday wordings are app wording, kept in the 'plain' column of forecast_ru
 column of heptarchia_correspondences.csv, so they can be edited in Excel like the Forecast's own wording.
 """
 import datetime as dt
+import os
 from collections import defaultdict
 
 import pandas as pd
+
+HERE = os.path.dirname(os.path.abspath(__file__))   # data files are found next to this file, whatever the working folder (SA-14)
 
 DISCLAIMER = ('This reading applies fixed rules from Dee\'s angelic tables to the real sky. It is offered for '
               'reflection and study, as a structured prompt for thinking about the day, not as a prediction; '
@@ -48,8 +51,8 @@ def part_window(summary, utc_dt, lon, tz_hours):
     return a + shift, b + shift, start + shift
 
 
-def build(summary, fc, utc_dt, lon, tz_hours, rules_csv='forecast_rules.csv',
-          corr_csv='heptarchia_correspondences.csv'):
+def build(summary, fc, utc_dt, lon, tz_hours, rules_csv=os.path.join(HERE, 'forecast_rules.csv'),
+          corr_csv=os.path.join(HERE, 'heptarchia_correspondences.csv')):
     """Markdown sections of the plain-English reading."""
     rules = pd.read_csv(rules_csv, encoding='utf-8').set_index('rule_id')
     corr = pd.read_csv(corr_csv, encoding='utf-8').set_index('weekday')
